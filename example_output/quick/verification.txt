@@ -1,0 +1,4 @@
+profile quick
+draws 4 training 2
+PASS original draw rows, action grid, status quo and draw IDs
+PASS maximum first-period g-computation vs learned policy difference 0

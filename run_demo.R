@@ -1,0 +1,27 @@
+# Rscript --vanilla run_demo.R [quick|paper]
+args <- commandArgs(TRUE)
+profile <- if (length(args)) match.arg(args[1], c("quick","paper")) else "quick"
+quick <- profile == "quick"
+root <- normalizePath(".")
+scripts <- file.path(root,"R")
+outdir <- file.path(root,"example_output",profile)
+dir.create(outdir,recursive=TRUE,showWarnings=FALSE)
+work <- tempfile("policy-"); dir.create(work); setwd(work)
+source(file.path(scripts,"01_generate_data.R"))
+d <- generate_students()
+write.csv(d,file.path(root,"data","synthetic_students.csv"),row.names=FALSE)
+stopifnot(!anyNA(d), nrow(d)==1000)
+Sys.setenv(M4_POOL="1",M4_EXCL_NOCSAT="",M4_IMP="",M4_SMOKE="",M6_SMOKE="",
+           M6_LAMBDA="1",M6X_SMOKE="",M6X_EVAL_ONLY="")
+source(file.path(scripts,"02_fit_path_model.R"))
+draws <- as.data.frame(posterior::as_draws_df(fit))
+set.seed(20260904)
+ids <- sort(sample.int(nrow(draws), if(quick) 4L else 2000L))
+saveRDS(draws[ids,,drop=FALSE],"M4_draws_pool.rds")
+stopifnot(identical(readRDS("M4_draws_pool.rds"),draws[ids,,drop=FALSE]))
+rm(fit,draws); invisible(gc())
+options(M4_library_mode=TRUE,M6_library_mode=TRUE)
+source(file.path(scripts,"03_simulator.R"))
+source(file.path(scripts,"04_gcomp.R"))
+source(file.path(scripts,"06_verify.R"))
+run_analysis()
