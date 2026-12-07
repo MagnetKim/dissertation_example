@@ -6,7 +6,7 @@ MET6 <- unname(c(IND$EXC,IND$EQU))
 MET6_ASCII <- c("mean","top3","low20","gini","r2","entry")
 scenarios <- c("S5","S6","S8","S9")
 
-# Each row is a scenario. Columns are changes in the two outcomes (positive = better).
+# 행 = 시나리오, 열 = 수월성·형평성 변화 (양수 = 개선)
 changes <- function(result, base) {
   d <- result$m$CSAT - base$m$CSAT
   cbind(excellence=unname(d[unlist(EXC_DEF[scenarios])]),
@@ -22,7 +22,7 @@ run_analysis <- function() {
   ensure_eval()
   stopifnot(NA_FULL==625L, all(lengths(ACT_GRID)==5L), !anyDuplicated(EVAL$ids),
             identical(EVAL$ids[seq_len(S_POOL)],IDS),T_STEP==10L)
-  # Retain first-period changes for independent comparison against policy trajectories.
+  # 한 세대 전수 평가: 첫 세대 변화를 저장해 두고 뒤에서 Q-learning 첫 세대 결과와 대조
   delta <- array(0,c(625,N_EVAL,4,2))
   for (i in seq_len(N_EVAL)) {
     for (a in seq_len(NA_FULL)) {
@@ -42,7 +42,7 @@ run_analysis <- function() {
                p_both_strict=rowMeans(x>1e-9 & y>1e-9))
   }))
   write.csv(summary,file.path(outdir,"policy_comparison.csv"),row.names=FALSE)
-  # Search fixed actions using only training environments. Evaluate transitions directly.
+  # 고정 조합 찾기: 학습 환경에서만, 세대 간 전이를 직접 모의해 10세대 할인 수익 계산
   totals <- matrix(0,625,4)
   widths <- apply(ACT,2,function(x) diff(range(x)))
   for (i in seq_len(S_POOL)) {

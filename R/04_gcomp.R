@@ -9,7 +9,7 @@ N_EVAL <- nrow(DR)
 BG_CLIP <- c(.7,1.4); BG_LAMBDA <- 1
 W_RUN <- 0.5
 
-ACT_GRID <- ACT_GRID_RL                                              # M4에 정의. 바뀌면 M6t 결과표를 다시 만들어야 한다(load_tables가 검사)
+ACT_GRID <- ACT_GRID_RL                                              # 03_simulator.R에서 정의한 수단별 5수준 격자
 stopifnot(identical(names(ACT_GRID), LEV))
 ACT <- as.matrix(expand.grid(ACT_GRID)); NA_FULL <- nrow(ACT)        # 625 × 4 (원단위)
 NL  <- length(LEV)
@@ -31,7 +31,7 @@ Q_HI <- d1$lY3HINC >= quantile(d1$lY3HINC, .75); Q_LO <- d1$lY3HINC <= quantile(
 gap_of <- function(d) mean(d$CSAT[Q_HI]) - mean(d$CSAT[Q_LO])
 run_step <- function(env, thr, i, theta, bg_scale = 1){
   d <- fast_sim(env, d1, theta, seeds = seeds_of(i), bg_scale = bg_scale); list(m = metrics(d, thr), gap = gap_of(d)) }
-BASE0 <- lapply(seq_len(S_POOL), function(i) run_step(ENVS[[i]], THR[[i]], i, theta_base()))   # 현상유지 (관측 배경)
+BASE0 <- lapply(seq_len(S_POOL), function(i) run_step(ENVS[[i]], THR[[i]], i, theta_base()))   # 현상유지 (학생 자료의 배경 그대로)
 EVAL <- NULL
 eval_ids <- function(n = N_EVAL){
   eids <- IDS[seq_len(min(n, S_POOL))]

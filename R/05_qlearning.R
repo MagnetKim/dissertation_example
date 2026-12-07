@@ -14,7 +14,7 @@ so <- round(1000 * W0) + as.integer(sub("^S", "", SC)) + 100 * as.integer(sub("^
 cat(sprintf("\n[M6x 설정] %s %s | 행동 %d | 에피소드 %d | 부분표본 %d/%d | 기저 %s | α %.3f → %.3f | ε %.2f → %.2f | γ %.2f | T %d | λ %g | 평가 draw %d\n",
             SC, CB, nA, EPISODES_X, N_SUB, N, BASIS, ALPHA0_X, ALPHA_MIN_X, EPS0, EPS_MIN, GAMMA, T_STEP, BG_LAMBDA, N_EVAL))
 
-# ---- B. 특성 ------------------------------------------------------------
+# ---- 행동가치 근사에 쓰는 특성 ----------------------------------------------
 lev_scaled <- function(th) sapply(LEV, function(e){ g <- ACT_GRID[[e]]; 2 * (th[[e]] - min(g)) / (max(g) - min(g)) - 1 })   # 격자 양 끝 = ±1
 psi_of <- function(af){ th <- ACT[af, ]; z <- lev_scaled(th); pr <- apply(combn(4, 2), 2, function(k) z[k[1]] * z[k[2]])
   if(BASIS == "poly") c(1, z, z^2, pr)
@@ -39,16 +39,16 @@ USE_V <- COST_TYPE == "switch"                                                  
 qvals2 <- function(W, v, chi, zp){ q <- qvals(W, chi); if(USE_V) q + as.vector(dmat(zp) %*% v) else q }
 cat(sprintf("전환 비용: %s, c = %g%s\n", COST_TYPE, COST_C, if(USE_V) " (Q에 수단별 바꾼 정도 4항 추가)" else ""))
 
-# ---- E. 부분표본 세계 ------------------------------------------------------
-G_VARS <- c("N", "XC", "BOTQ", "KEEP", "Q_HI", "Q_LO")                             # M4·M6가 전역에서 읽는 표본 크기 의존 객체
+# ---- 기준 세계(고교 군집 단위 표본) --------------------------------------------
+G_VARS <- c("N", "XC", "BOTQ", "KEEP", "Q_HI", "Q_LO")                             # 시뮬레이터·지표 함수가 전역에서 읽는, 표본 크기에 따라 달라지는 객체
 FULL <- mget(G_VARS, envir = globalenv())
 set_sub <- function(idx){ assign("N", length(idx), globalenv()); assign("XC", FULL$XC[idx, , drop = FALSE], globalenv())
   for(v in c("BOTQ", "KEEP", "Q_HI", "Q_LO")) assign(v, FULL[[v]][idx], globalenv()) }
 restore_full <- function() for(v in G_VARS) assign(v, FULL[[v]], globalenv())
-SCH <- split(seq_len(FULL$N), d1$Y4SCHID); SCH_N <- lengths(SCH)                       # 고교 군집(1,205개, 중앙값 3명)
+SCH <- split(seq_len(FULL$N), d1$Y4SCHID); SCH_N <- lengths(SCH)                       # 고교별 학생 번호 (합성자료: 50개교, 학교당 20명)
 sub_idx <- function(){ o <- sample(length(SCH)); k <- which(cumsum(SCH_N[o]) >= N_SUB)[1]; sort(unlist(SCH[o[seq_len(k)]], use.names = FALSE)) }
 reward_sub <- function(ma, m0) W0 * (ma[[exm]] - m0[[exm]]) / RNG[[oc]][[exm]] + (1 - W0) * esg * (ma[[eqm]] - m0[[eqm]]) / RNG[[oc]][[eqm]]
-## 2단계(수능)까지의 시뮬레이터와 수능 지표 — M4_gcomp.R의 fast_sim·metrics·thr_of에서 수능 부분만 그대로 옮김
+## 2단계(수능)까지만 모의하는 시뮬레이터와 수능 지표: 03_simulator.R의 fast_sim·metrics·thr_of에서 수능 부분만 옮김(학습 속도용)
 sim_csat <- function(env, d, theta, seeds, bg_scale = 1){
   if(bg_scale != 1) for(v in CIRC) d[[v]] <- mean(d[[v]]) + bg_scale * (d[[v]] - mean(d[[v]]))
   rs <- if(exists(".Random.seed", envir = .GlobalEnv)) get(".Random.seed", envir = .GlobalEnv) else NULL
@@ -59,8 +59,8 @@ metrics_csat <- function(d, thr){ y <- (100 + 20 * d$CSAT)[KEEP]
     상위3고정 = mean(y[thr$TOP3]), 하위20 = mean(y[thr$LOW20]), R2 = r2_circ(y, XC[KEEP, , drop = FALSE]), 지니 = gini(y), MD = mdiff(y), 진입률 = mean(y[BOTQ[KEEP]] >= thr$CSAT)) }
 thr_csat <- function(d0){ y0 <- (100 + 20 * d0$CSAT)[KEEP]
   list(CSAT = quantile(y0, .80, names = FALSE), LOW20 = which(y0 <= quantile(y0, .20, names = FALSE)), TOP3 = which(y0 >= quantile(y0, .97, names = FALSE))) }
-# Check the actual brms draw columns independently of the simulator's RE lookup.
-# Test one training world and one evaluation world outside the training pool.
+# 무선절편 확인: 시뮬레이터가 찾은 절편과 별도로 brms 사후표본 열을 직접 읽어 대조함
+# 학습 환경 1개와 학습에 쓰지 않은 평가 환경 1개에서 확인
 if (SC == "S5") {
   ensure_eval()
   re_audit <- lapply(c(1L, N_EVAL), function(g) {
@@ -76,14 +76,14 @@ if (SC == "S5") {
     seeds <- seeds_of(g)
     check_path <- function(sim) {
       d <- sim(env, d1, action, seeds)
-      # Reconstruct both equations from fixed effects, original school draws and residuals.
+      # 고정효과 + 원래 학교 절편 + 같은 난수의 잔차로 두 방정식(중3 성취, 수능)을 다시 계산
       set.seed(seeds[1])
       ach <- eta(env$b$ACH3, d1) + mid_re + rnorm(N, 0, env$sigma["ACH3"])
       set.seed(seeds[2])
-      invisible(rnorm(N)) # household income residual
+      invisible(rnorm(N)) # 고3 소득 잔차 (난수 순서 맞춤)
       stopifnot(TUT_HURDLE)
-      invisible(runif(N)) # tutoring participation
-      invisible(rnorm(N)) # positive tutoring amount
+      invisible(runif(N)) # 사교육 참여 여부
+      invisible(rnorm(N)) # 사교육비 금액(양수일 때)
       score <- eta(env$b$CSAT, d) + expected + rnorm(N, 0, env$sigma["CSAT"])
       max(abs(d$ACH3 - ach),abs(d$CSAT - score))
     }
@@ -104,9 +104,9 @@ if (SC == "S5") {
   d0B <- sim_csat(ENVS[[1]], d1, theta_base(), seeds_of(1)); stopifnot(isTRUE(all.equal(thr_csat(d0B), THR[[1]][c("CSAT", "LOW20", "TOP3")])))
   cat("자기일관성: 2단계 모의의 수능 지표 = fast_sim + metrics (전체 표본, 환경 1)
 ") }
-## 현상유지 기준 세계 풀: 환경 i마다 K_WORLD개 (고교 군집 부분표본, 난수 3개, 기준 지표·격차·문턱)
+## 현상유지 기준 세계 풀: 학습 환경마다 K_WORLD개 (고교 군집 표본, 난수 3개, 현상유지 지표·격차·기준점)
 K_WORLD <- if (quick) 2L else 100L; if(SMOKEX) K_WORLD <- 5L
-##   (평가 사후표본 수 M6_EVAL_DRAWS만 바꿔 다시 평가할 때. 평가는 공통난수라 학습 쪽 난수 상태와 무관하다: 같은 표본 수로 돌리면 학습 실행의 M6x_rets와 같은 값이 나온다)
+## M6X_EVAL_ONLY를 지정하면 학습을 건너뛰고 평가만 함(이 예제의 run_demo.R은 빈 값으로 두어 항상 학습함)
 FIT_DIR <- Sys.getenv("M6X_EVAL_ONLY"); EVAL_ONLY <- nzchar(FIT_DIR)
 if(!EVAL_ONLY){
 set.seed(TRAIN_SEED + so + 11); tw <- Sys.time()
@@ -122,11 +122,11 @@ sub_step <- function(i, af, bg, k){                                             
   da <- sim_csat(ENVS[[i]], d1[w$idx, ], ACT[af, ], w$seeds, bg); ma <- metrics_csat(da, w$thr); ga <- gap_of(da)
   list(r = reward_sub(ma, w$m0), gap = ga, gap0 = w$gap0, d_exc = ma[[exm]] - w$m0[[exm]], d_eq = esg * (ma[[eqm]] - w$m0[[eqm]])) }
 bg_next <- function(gap, gap0) min(BG_CLIP[2], max(BG_CLIP[1], 1 + BG_LAMBDA * (gap / gap0 - 1)))
-# ---- 정책 지도: bg 격자 × t 에서의 탐욕 행동 (상태 의존성 진단) ----------------
+# ---- 상태별 선택 조합표: 배경 배수 격자 × 세대에서 Q값이 가장 큰 조합 (상태 의존성 점검) ----
 BG_MAP <- seq(BG_CLIP[1], BG_CLIP[2], by = 0.025)
 policy_map <- function(W, v = NULL) sapply(seq_len(T_STEP), function(t) sapply(BG_MAP, function(b) which.max(qvals2(W, v, chi_of(b, t), Z_BASE))))   # [bg × t], 직전 조합 = 현상유지일 때
 
-# ---- A + E + B 학습 ------------------------------------------------------
+# ---- Q-learning 학습 ------------------------------------------------------
 train_fa <- function(){
   W <- matrix(0, P_A, P_S); v <- rep(0, length(LEV)); set.seed(TRAIN_SEED + so)
   curve <- numeric(EPISODES_X); tdm <- numeric(EPISODES_X); wn <- numeric(0); pol_stab <- numeric(0); prev_map <- NULL; t0 <- Sys.time()

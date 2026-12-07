@@ -6,7 +6,7 @@ generate_students <- function() {
   income <- 5.6 + rnorm(50, 0, .3)[mid] + normal(.65)
   edu <- 14 + 1.4 * (income - 5.6) + normal(1.6)
   ach <- .7 * (income - 5.6) + .18 * (edu - 14) + normal()
-  # Sort noisy achievement into school catchments; each high school has 20 students.
+  # 잡음을 더한 성취 순으로 고교를 나눔(고교마다 20명)
   hs <- (rank(ach + normal(1.6)) - 1L) %/% 20L + 1L
   voc <- sample(1:n, 198, prob = exp(-.35 * ach))
   spec <- sample(setdiff(1:n, voc), 28, prob = exp(.5 * ach[setdiff(1:n, voc)]))

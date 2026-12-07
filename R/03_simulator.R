@@ -1,7 +1,8 @@
 suppressMessages({ library(brms); library(posterior); library(dplyr)
   library(tidyr); library(ggplot2) })
 
-##        사후표본 2,000 draw만 담은 M4_draws_pool.rds를 읽는다(무작위 부분집합 = 여전히 사후표본). 9프로세스 병렬이 가능해짐.
+## run_demo.R이 저장한 학생 자료(d_m1.rds)와 사후표본 풀(M4_draws_pool.rds: quick 4개, paper 2,000개)을 읽음
+## 사후표본 풀은 적합 결과에서 무작위로 뽑은 부분집합이므로 그대로 사후표본으로 쓸 수 있음
 d1 <- readRDS("d_m1.rds")
 DR <- readRDS("M4_draws_pool.rds")
 fit <- NULL
@@ -9,11 +10,11 @@ fit <- NULL
 N   <- nrow(d1)
 CIRC <- c("lY3HINC","PEDU")                          # 배경(circumstance) 집합 — fast_sim(bg_scale) 세대 간 재척도 대상
 R2_WITH_REG <- TRUE
-XC   <- cbind(1, as.matrix(d1[CIRC]))                # R² 지표용 설계행렬 (관측값 고정)
+XC   <- cbind(1, as.matrix(d1[CIRC]))                # R² 지표용 설계행렬 (학생 자료의 값으로 고정)
 if(R2_WITH_REG) XC <- cbind(XC, model.matrix(~ factor(Y3REG), d1)[, -1, drop = FALSE])
 BOTQ <- d1$lY3HINC <= quantile(d1$lY3HINC, .20)      # 하위 20% 출신 (고정)
 INC_FAMILY <- if("nu_lY12SINC" %in% names(DR)) "student" else "skew_normal"
-##      exp로 되돌리면 평균·지니가 폭발함 → 시뮬 log1p 소득을 [0, 경제활동자 관측 최댓값]으로 자름. 절단 비율은 INC_CLIP으로 셈(M4 본실행 끝에 출력)
+## 모의한 로그 소득을 exp로 되돌리면 극단값 때문에 평균·지니가 지나치게 커지므로 [0, 자료의 취업자 최댓값]으로 자름(잘린 비율은 INC_CLIP에 셈)
 INC_LOG_MAX <- max(d1$lY12SINC[d1$Y12EMP == 1], na.rm = TRUE)
 INC_CLIP <- new.env(); INC_CLIP$n <- 0; INC_CLIP$hi <- 0; INC_CLIP$lo <- 0
 TUT_HURDLE <- any(grepl("^b_TUT6_", names(DR)))
@@ -26,14 +27,14 @@ if(EXCL_NOCSAT){
   KEEP <- is.na(d1$NOCSAT_EST) | d1$NOCSAT_EST != 1
   dir.create("sens_nocsat", showWarnings = FALSE); setwd("sens_nocsat")
   cat("미응시 추정자 제외 민감도: 지표 표본", sum(KEEP), "/", N, "| 산출 폴더 = sens_nocsat/\n") }
-## 관측 기준값 (원단위) — 격자 정의·번역표에 사용
+## 현상유지 기준값 (원단위): 학생 자료에서 계산하며 정책수단 격자의 기준값으로 사용
 OBS <- c(priv = mean(d1$Y4PRIV), voc = mean(d1$HSTYPE == "voc"), spe = mean(d1$HSTYPE == "spec"),
          sd_hsbar = sd(tapply(d1$ACH3, d1$Y4SCHID, mean)),
          tut_mean = mean(expm1(d1$lY6TUTOR)))
 cat("관측 기준값:\n"); print(round(OBS, 3))
 
 # =====================================================================
-# (0-a) 수단 정의: 원단위 격자 (기준값 = 관측/현상유지)
+# (0-a) 정책수단 정의: 원단위 5수준 격자 (기준값 = 학생 자료의 현상유지 값)
 # =====================================================================
 LEVERS <- list(
   phi  = list(stage=1, lab="고교수준 학생성취 평준화 정도", unit="φ (고교평균 중3성취 격차 (1−φ)배)",
@@ -47,11 +48,11 @@ LEVERS <- list(
 LEV  <- names(LEVERS)
 BASEV <- sapply(LEVERS, `[[`, "base")
 LEV_LAB <- sapply(LEVERS, `[[`, "lab")
-## 넓은 범위의 상하한 (단일 수단 반응용 격자의 양 끝)
+## 수단별 격자의 양 끝 값
 LEV_LO <- sapply(LEVERS, function(l) min(l$grid)); LEV_HI <- sapply(LEVERS, function(l) max(l$grid))
-##      대가: 조합의 끝값(예: φ −1 + 특목 10%)이 관측에서 더 멀어진다 → 양수성 한계로 적는다. 행동 격자가 바뀌었으므로 결과표(M6t)는 다시 만들어야 한다.
+## 격자 끝값끼리의 조합(예: φ −1 + 특목·자사고 10%)은 자료의 현상유지에서 멀리 떨어지므로 결과 해석에 주의(양수성 한계)
 ACT_GRID_RL <- lapply(LEVERS, `[[`, "grid")                                       # phi −1…1 | voc .05….30 | spe .01….10 | tut .8…1 (각 5수준)
-stopifnot(all(lengths(ACT_GRID_RL) == 5), all(mapply(function(g, b) any(abs(g - b) < 1e-9), ACT_GRID_RL, BASEV)))   # 수준 5개, 관측값 포함
+stopifnot(all(lengths(ACT_GRID_RL) == 5), all(mapply(function(g, b) any(abs(g - b) < 1e-9), ACT_GRID_RL, BASEV)))   # 수준 5개, 현상유지 값 포함
 GRID_TAB <- bind_rows(lapply(names(ACT_GRID_RL), function(e) data.frame(lever = e, label = LEVERS[[e]]$lab, level = 1:5,
   value_RL = ACT_GRID_RL[[e]], observed = LEVERS[[e]]$base, wide_lo = min(LEVERS[[e]]$grid), wide_hi = max(LEVERS[[e]]$grid))))
 
@@ -95,10 +96,12 @@ retarget_prob <- function(P, col, from, target){
   a <- add_of(cc); P[, col] <- P[, col] + a; P[, from] <- P[, from] - a; P }
 
 # =====================================================================
-# (0-c) draw별 계수 추출 → 환경 (질문 12: '사후표본을 어떻게 전달하는가')
-#   as_draws_df(fit)의 한 행 = 12개 방정식 전체 계수 + 무선절편 + 척도모수의 한 실현값.
-#   build_env(s)는 그 행을 방정식별 벡터로 정리하고, eta()가 관측 설계행렬과 곱해
-#   brms의 posterior_linpred와 동일한 선형예측자를 재현한다 (verify_env로 검증).
+# (0-c) 사후표본 한 행에서 계수를 꺼내 정책환경을 만듦
+#   as_draws_df(fit)의 한 행 = 12개 방정식의 계수 + 무선절편 + 척도모수의 한 실현값
+#   build_env(s)는 그 행을 방정식별 벡터로 정리하고, eta()가 학생 자료의 설계행렬과 곱해
+#   brms의 posterior_linpred와 같은 선형예측자를 재현함
+#   verify_env()는 적합 객체(fit)가 있을 때만 posterior_linpred와 대조함. 이 예제는 fit을 읽지 않으므로
+#   건너뛰고, 05_qlearning.R의 무선절편 확인(random_intercept_check.csv)으로 대조함
 # =====================================================================
 .getv <- function(row, cands, label){
   for(p in cands){ nm <- grep(paste0("^", p), names(DR), value = TRUE)
@@ -232,7 +235,7 @@ metrics <- function(d, thr){
           진입률 = mean(yi[bq] >= thr$INC))
   list(CSAT = m1, INC = m2) }
 MET <- c("평균","중위값","상위3","상위3평균","상위3고정","하위20","R2","지니","MD","진입률")   # 계산·저장되는 전체 지표
-##      "상위3고정"(현상유지 세계의 상위 3% 학생 추적)은 부록 비교용으로 계속 계산·저장. IND만 바꾸면 전환됨
+## "상위3고정"(현상유지 세계의 상위 3% 학생을 따라가는 평균)은 논문 부록의 비교용 지표로 계산만 하고 시나리오에는 쓰지 않음
 IND <- list(EXC = c(EXC1 = "평균", EXC2 = "상위3평균", EXC3 = "하위20"),
             EQU = c(EQU1 = "지니", EQU2 = "R2", EQU3 = "진입률"))
 EXC <- unname(IND$EXC); EQU <- unname(IND$EQU)
@@ -248,7 +251,7 @@ thr_of <- function(d0){ y0 <- (100 + 20*d0$CSAT)[KEEP]
        LOW20 = which(y0 <= quantile(y0, .20, names = FALSE)),
        TOP3  = which(y0 >= quantile(y0, .97, names = FALSE))) }
 
-## 원단위 상태 요약 (번역표·상태변수용)
+## 모의 결과의 원단위 요약 (학교유형 비율, 고교 평균 성취의 표준편차 등)
 nat_state <- function(d) c(
   P_priv = mean(d$Y4PRIV), P_voc = mean(d$HSTYPE == "voc"), P_spec = mean(d$HSTYPE == "spec"),
   sd_hsbar = sd(tapply(d$ACH3, d$Y4SCHID, mean)),
@@ -256,7 +259,7 @@ nat_state <- function(d) c(
   P_y4_enr = mean(d$UNIV3[d$UNIV3 != "none"] == "y4"))
 
 # =====================================================================
-# (0-f) 검증: 선형예측자 대조 + 목표 도달 스모크 테스트
+# (0-f) 검증: 선형예측자 대조 + 학교유형 비율이 목표값에 도달하는지 점검 (fit이 있을 때만)
 # =====================================================================
 verify_env <- function(s_test = 777){
   if(is.null(fit)) return(invisible(TRUE))

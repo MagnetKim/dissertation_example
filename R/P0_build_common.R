@@ -3,7 +3,7 @@ BIN  <- c("MALE","Y3PRIV","Y4PRIV","Y7UCAP","Y7UPRIV","Y7UMNEM","Y12EMP")
 CIRC <- c("lY3HINC","PEDU")
 
 ##      수준 분해: 중3 성취 ACH3 → 중학교(Y3SCHID) 평균 ACH3_bar + 중학교 안 개인 ACH3_wc (식 2·3),
-##                 고교(Y4SCHID) 평균 ACH3_hsbar + 고교 안 개인 ACH3_hswc (식 4)
+##                 고교(Y4SCHID) 평균 ACH3_hsbar + 고교 안 개인 ACH3_hswc (식 6, 수능)
 ##                 수능 CSAT → 고교(Y4SCHID) 평균 CSAT_bar + 고교 안 개인 CSAT_wc
 build_frame_df <- function(dk){
   for(v in BIN) dk[[v]] <- as.integer(as.character(dk[[v]]))
